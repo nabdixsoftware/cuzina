@@ -1,0 +1,17 @@
+name = "cuzina"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/", "/index.html", "/api/*", "/img/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cuzina-db"
+database_id = "PUT-YOUR-D1-DATABASE-ID-HERE"
+
+[[r2_buckets]]
+binding = "IMG"
+bucket_name = "cuzina-images"
