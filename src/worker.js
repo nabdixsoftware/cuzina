@@ -5,7 +5,7 @@ const COLS={categories:['name_en','name_ar','note_en','note_ar','icon','small','
 const SET=['phone','instagram','whatsapp','tag_en','tag_ar','head_en','head_ar','club_en','club_ar','address_en','address_ar','hours_en','hours_ar','map_url','order_url'];
 const SCHEMA=[`CREATE TABLE IF NOT EXISTS categories(id INTEGER PRIMARY KEY AUTOINCREMENT,name_en TEXT NOT NULL,name_ar TEXT NOT NULL,note_en TEXT DEFAULT '',note_ar TEXT DEFAULT '',icon INTEGER DEFAULT 0,small INTEGER DEFAULT 0,show_desc INTEGER DEFAULT 1,visible INTEGER DEFAULT 1,sort INTEGER DEFAULT 0)`,
 `CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY AUTOINCREMENT,cat_id INTEGER NOT NULL,name_en TEXT NOT NULL,name_ar TEXT NOT NULL,desc_en TEXT DEFAULT '',desc_ar TEXT DEFAULT '',price REAL NOT NULL,price2 REAL,old_price REAL,image TEXT,available INTEGER DEFAULT 1,sort INTEGER DEFAULT 0,tags TEXT DEFAULT '')`,
-`CREATE INDEX IF NOT EXISTS i_cat ON items(cat_id,sort)`,`CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT)`,`CREATE TABLE IF NOT EXISTS attempts(ip TEXT PRIMARY KEY,n INTEGER,t INTEGER)`];
+`CREATE INDEX IF NOT EXISTS i_cat ON items(cat_id,sort)`,`CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT)`,`CREATE TABLE IF NOT EXISTS attempts(ip TEXT PRIMARY KEY,n INTEGER,t INTEGER)`,`CREATE TABLE IF NOT EXISTS images(k TEXT PRIMARY KEY,type TEXT,data TEXT NOT NULL)`];
 let ready;
 const init=env=>ready||=(async()=>{const D=env.DB;await D.batch(SCHEMA.map(s=>D.prepare(s)));
  for(const a of['ALTER TABLE items ADD COLUMN old_price REAL',"ALTER TABLE items ADD COLUMN tags TEXT DEFAULT ''"])await D.prepare(a).run().catch(()=>{});
@@ -32,11 +32,11 @@ async function home(req,env,u){const res=await env.ASSETS.fetch(req);if(!res.ok)
   h=h.replace('<!--BOOT-->',`<script type="application/ld+json">${safe(ld)}</script><script>window.__M=${safe(d)}</script>`)}catch(e){}
  return new Response(h,{headers:{'content-type':'text/html;charset=utf-8','cache-control':'no-cache'}})}
 export default{async fetch(req,env){const u=new URL(req.url),p=u.pathname,M=req.method;
- if(p.startsWith('/img/')){const o=await env.IMG.get(decodeURIComponent(p.slice(5)));return o?new Response(o.body,{headers:{'content-type':o.httpMetadata?.contentType||'image/webp','cache-control':'public,max-age=31536000,immutable'}}):new Response('Not found',{status:404})}
+ if(p.startsWith('/img/')){try{await init(env);const o=await env.DB.prepare('SELECT type,data FROM images WHERE k=?').bind(decodeURIComponent(p.slice(5))).first();if(!o)return new Response('Not found',{status:404});const bin=atob(o.data),by=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)by[i]=bin.charCodeAt(i);return new Response(by,{headers:{'content-type':o.type||'image/webp','cache-control':'public,max-age=31536000,immutable'}})}catch(e){return new Response('Error',{status:500})}}
  if(p=='/'||p=='/index.html')return home(req,env,u);
  if(!p.startsWith('/api/'))return env.ASSETS.fetch(req);
  try{
-  if(!env.DB||!env.IMG)return J({error:'D1/R2 bindings missing'},500);
+  if(!env.DB)return J({error:'D1 binding missing'},500);
   if(!env.ADMIN_PASSWORD)return J({error:'ADMIN_PASSWORD secret is not set'},500);
   await init(env);const D=env.DB;
   if(p=='/api/menu'&&M=='GET')return J(await menu(env,0),200,{'cache-control':'public,max-age=15'});
@@ -48,11 +48,12 @@ export default{async fetch(req,env){const u=new URL(req.url),p=u.pathname,M=req.
   if(p=='/api/logout')return J({ok:1},200,{'set-cookie':'cz=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0'});
   if(!p.startsWith('/api/admin/'))return J({error:'not found'},404);
   if(!await authed(req,env,h))return J({error:'unauthorized'},401);
-  const[,,,t,id]=p.split('/'),del=k=>k&&env.IMG.delete(k);
+  const[,,,t,id]=p.split('/'),del=k=>k&&D.prepare('DELETE FROM images WHERE k=?').bind(k).run();
   if(t=='me')return J({ok:1});
   if(t=='menu')return J(await menu(env,1));
-  if(t=='upload'&&M=='POST'){const f=(await req.formData()).get('file');if(!f||!/^image\//.test(f.type)||f.size>3e6)return J({error:'image up to 3MB only'},400);
-   const key=crypto.randomUUID()+'.webp';await env.IMG.put(key,f.stream(),{httpMetadata:{contentType:f.type}});return J({key})}
+  if(t=='upload'&&M=='POST'){const f=(await req.formData()).get('file');if(!f||!/^image\//.test(f.type)||f.size>1e6)return J({error:'image up to 1MB only'},400);
+   const key=crypto.randomUUID()+'.webp',by=new Uint8Array(await f.arrayBuffer());let bin='';for(let i=0;i<by.length;i+=8192)bin+=String.fromCharCode(...by.subarray(i,i+8192));
+   await D.prepare('INSERT INTO images(k,type,data) VALUES(?,?,?)').bind(key,f.type,btoa(bin)).run();return J({key})}
   if(t=='image'&&M=='DELETE'){if(!await D.prepare('SELECT 1 x FROM items WHERE image=?').bind(id).first())await del(id);return J({ok:1})}
   const b=['POST','PUT'].includes(M)?await req.json().catch(()=>({})):{};
   if(t=='settings'&&M=='PUT'){await D.batch(SET.filter(k=>k in b).map(k=>D.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k,String(b[k]).trim())));return J({ok:1})}
