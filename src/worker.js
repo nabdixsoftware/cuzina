@@ -33,6 +33,8 @@ async function home(req,env,u){const res=await env.ASSETS.fetch(req);if(!res.ok)
  return new Response(h,{headers:{'content-type':'text/html;charset=utf-8','cache-control':'no-cache'}})}
 export default{async fetch(req,env){const u=new URL(req.url),p=u.pathname,M=req.method;
  if(p.startsWith('/img/')){try{await init(env);const o=await env.DB.prepare('SELECT type,data FROM images WHERE k=?').bind(decodeURIComponent(p.slice(5))).first();if(!o)return new Response('Not found',{status:404});const bin=atob(o.data),by=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)by[i]=bin.charCodeAt(i);return new Response(by,{headers:{'content-type':o.type||'image/webp','cache-control':'public,max-age=31536000,immutable'}})}catch(e){return new Response('Error',{status:500})}}
+ if(p=='/sitemap.xml')return new Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>'+u.origin+'/</loc>\n    <changefreq>weekly</changefreq>\n    <priority>1.0</priority>\n  </url>\n</urlset>\n',{headers:{'content-type':'application/xml;charset=utf-8','cache-control':'public,max-age=3600'}});
+ if(p=='/robots.txt')return new Response('User-agent: *\nDisallow: /admin\nDisallow: /api/admin/\n\nSitemap: '+u.origin+'/sitemap.xml\n',{headers:{'content-type':'text/plain;charset=utf-8','cache-control':'public,max-age=3600'}});
  if(p=='/'||p=='/index.html')return home(req,env,u);
  if(!p.startsWith('/api/'))return env.ASSETS.fetch(req);
  try{
